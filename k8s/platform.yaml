@@ -1,0 +1,37 @@
+# Cluster-level objects. Applied once by a cluster admin, NOT by the pipeline,
+# so the CI role never needs cluster-wide permissions.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: weather
+  labels:
+    pod-security.kubernetes.io/enforce: restricted # reject privileged pods
+---
+# Turns on NetworkPolicy enforcement in EKS Auto Mode
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: amazon-vpc-cni
+  namespace: kube-system
+data:
+  enable-network-policy-controller: "true"
+---
+apiVersion: eks.amazonaws.com/v1
+kind: IngressClassParams
+metadata:
+  name: alb
+spec:
+  scheme: internet-facing
+  inboundCIDRs:
+    - ${ADMIN_CIDR} # only your IP can reach the demo
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: alb
+spec:
+  controller: eks.amazonaws.com/alb
+  parameters:
+    apiGroup: eks.amazonaws.com
+    kind: IngressClassParams
+    name: alb

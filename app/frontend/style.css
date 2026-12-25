@@ -1,0 +1,4 @@
+body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: .4rem; border-bottom: 1px solid #ddd; }
+#current tr:not(:first-child) { cursor: pointer; }

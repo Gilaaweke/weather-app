@@ -1,0 +1,104 @@
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  # Runs on every PR. No cloud access.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+
+      - name: Unit tests
+        run: |
+          pip install -r app/backend/requirements.txt pytest httpx
+          cd app/backend && python -m pytest -q
+
+      - name: Static code analysis (SAST)
+        run: |
+          pip install bandit
+          bandit -r app/backend -x app/backend/test_app.py
+
+      - name: Scan dependencies, secrets and IaC
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - name: Terraform format and validate
+        run: |
+          terraform -chdir=terraform fmt -check
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate
+
+  # Runs only on main, after checks pass and the environment is approved.
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # lets this job request an OIDC token
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      DB_HOST: ${{ vars.DB_HOST }}
+      DB_SECRET_ARN: ${{ vars.DB_SECRET_ARN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Build images
+        run: |
+          echo "BACKEND_IMAGE=${{ steps.ecr.outputs.registry }}/weather/backend:$GITHUB_SHA" >> "$GITHUB_ENV"
+          echo "FRONTEND_IMAGE=${{ steps.ecr.outputs.registry }}/weather/frontend:$GITHUB_SHA" >> "$GITHUB_ENV"
+      - run: |
+          docker build --pull -t "$BACKEND_IMAGE" app/backend
+          docker build --pull -t "$FRONTEND_IMAGE" app/frontend
+
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with: { image-ref: "${{ env.BACKEND_IMAGE }}", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
+      - name: Scan frontend image
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with: { image-ref: "${{ env.FRONTEND_IMAGE }}", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
+
+      - name: Push images
+        run: |
+          for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
+            # Tags are immutable, so a re-run must not push the same tag again
+            docker manifest inspect "$image" >/dev/null 2>&1 || docker push "$image"
+          done
+
+      - name: Deploy
+        run: |
+          aws eks update-kubeconfig --name "${{ vars.CLUSTER_NAME }}"
+          kubectl config set-context --current --namespace=weather
+          kubectl delete job migrate --ignore-not-found
+          envsubst < k8s/app.yaml | kubectl apply -f -
+          kubectl wait --for=condition=complete job/migrate --timeout=10m
+          kubectl rollout status deployment/api --timeout=10m || { kubectl rollout undo deployment/api; exit 1; }
+          kubectl rollout status deployment/frontend --timeout=5m || { kubectl rollout undo deployment/frontend; exit 1; }
+          # Collect once now instead of waiting up to 15 minutes
+          kubectl create job "collect-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --from=cronjob/collector

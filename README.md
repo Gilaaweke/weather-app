@@ -1,0 +1,104 @@
+# Weather App
+
+Current weather and history for five cities. EKS Auto Mode, RDS PostgreSQL, Terraform, GitHub Actions.
+Design decisions and guidance: [GUIDE.md](GUIDE.md).
+
+```
+user -> ALB -> /     frontend (nginx, 2 pods)
+            -> /api  api (FastAPI, 2-6 pods) -> RDS PostgreSQL
+           collector (CronJob, every 15 min) -> Open-Meteo, then RDS
+```
+
+## Deploy
+
+Needs: AWS CLI (logged in), GitHub CLI (logged in), Terraform 1.11+, kubectl, envsubst.
+Running costs money (EKS, NAT gateway, load balancer, database). Set an AWS Budget and tear down after the demo.
+
+Run from the repository root in bash (on Windows use Git Bash).
+
+**1. Get the code**
+
+```bash
+git clone https://github.com/Gilaaweke/weather-app.git
+cd weather-app
+```
+
+**2. Create the Terraform state bucket** (once)
+
+```bash
+export AWS_REGION=eu-central-1
+STATE_BUCKET="weather-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+aws s3api create-bucket --bucket "$STATE_BUCKET" --create-bucket-configuration LocationConstraint=$AWS_REGION
+aws s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configuration Status=Enabled
+```
+
+**3. Create the infrastructure** (about 20 minutes)
+
+```bash
+export TF_VAR_alert_email="you@example.com"
+export TF_VAR_github_subject="$(gh api 'repos/{owner}/{repo}' --jq '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"')"
+terraform -chdir=terraform init -backend-config="bucket=$STATE_BUCKET" -backend-config="region=$AWS_REGION"
+terraform -chdir=terraform plan -out=tf.tfplan
+terraform -chdir=terraform apply tf.tfplan
+```
+
+The subject format with numeric IDs applies to repositories created after July 15, 2026.
+Confirm the subscription email that AWS sends you.
+
+**4. Cluster setup** (once, as admin)
+
+```bash
+aws eks update-kubeconfig --name weather
+export ADMIN_CIDR="$(curl -s https://checkip.amazonaws.com)/32"
+envsubst < k8s/platform.yaml | kubectl apply -f -
+```
+
+**5. Connect GitHub and deploy**
+
+```bash
+gh api -X PUT 'repos/{owner}/{repo}/environments/production'
+terraform -chdir=terraform output -json github_variables |
+  python -c 'import json,sys; [print(k, v) for k, v in json.load(sys.stdin).items()]' | tr -d '\r' |
+  while read -r key value; do gh variable set "$key" --body "$value"; done
+git add -A && git commit -m "Lock provider versions" || true
+git push -u origin main
+gh run watch
+```
+
+In the repository settings, add a required reviewer to the `production` environment and protect `main`
+(required PR and `check` job). On a free GitHub plan these need a public repository.
+
+**6. Open the app**
+
+```bash
+kubectl -n weather get ingress weather
+```
+
+## Tests
+
+```bash
+cd app/backend && pip install -r requirements.txt pytest httpx && python -m pytest -q
+```
+
+After deployment:
+
+| Check | How | Expected |
+|---|---|---|
+| Current weather | open the ALB address | five cities |
+| History | click a city after 30+ minutes | several rows |
+| Self-healing | `kubectl -n weather delete pod -l app=api` one pod at a time | site keeps working |
+| Read-only API | `kubectl -n weather get deploy api -o yaml` | `DB_USER: weather_ro` |
+| Network policy | `kubectl -n default run t --rm -it --image=curlimages/curl -- curl -m 5 http://api.weather` | times out |
+| Alarm | `kubectl -n weather patch cronjob collector -p '{"spec":{"suspend":true}}'` | email after about 45 min |
+| Security gate | open a PR that adds a fake private key | `check` fails |
+
+Resume the collector with `"suspend":false`.
+
+## Tear down
+
+```bash
+kubectl -n weather delete ingress weather   # removes the load balancer first
+terraform -chdir=terraform destroy
+```
+
+Then delete the state bucket in the S3 console.

@@ -1,0 +1,10 @@
+# Accepted risks. Each one needs a reason; review before production.
+
+# EKS public API endpoint: GitHub-hosted runners need it. Protected by IAM.
+# Production fix: self-hosted runners inside the VPC and a private endpoint.
+AVD-AWS-0040
+AVD-AWS-0041
+# Outbound traffic from nodes to the internet (image pulls, weather API).
+AVD-AWS-0104
+# SNS uses the AWS-managed key; alerts contain no sensitive data.
+AVD-AWS-0136
