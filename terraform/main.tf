@@ -237,6 +237,7 @@ resource "aws_eks_addon" "cloudwatch" {
   # Auto-instrumentation injects init containers that break the "restricted" Pod Security
   # standard. We use only logs and metrics, so it is turned off.
   configuration_values = jsonencode({ manager = { applicationSignals = { autoMonitor = { monitorAllServices = false } } } })
+
   depends_on = [aws_cloudwatch_log_group.app]
 }
 
