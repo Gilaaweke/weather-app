@@ -88,7 +88,8 @@ jobs:
         run: |
           for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
             # Tags are immutable, so a re-run must not push the same tag again
-            docker manifest inspect "$image" >/dev/null 2>&1 || docker push "$image"
+            repo=${image#*/}
+            aws ecr describe-images --repository-name "${repo%:*}" --image-ids imageTag="${image##*:}" >/dev/null 2>&1 || docker push "$image"
           done
 
       - name: Deploy
