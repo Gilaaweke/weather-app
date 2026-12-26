@@ -1,5 +1,5 @@
 # Unprivileged variant: runs as UID 101 and listens on 8080
-FROM nginxinc/nginx-unprivileged:stable-alpine
+FROM ghcr.io/nginx/nginx-unprivileged:1.30.7-alpine
 # Apply security fixes released after the base image was built
 USER root
 RUN apk upgrade --no-cache
