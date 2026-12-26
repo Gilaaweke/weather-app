@@ -94,6 +94,20 @@ After deployment:
 
 Resume the collector with `"suspend":false`.
 
+## Verified deployment (2026-12-26)
+
+The site, with current weather and history:
+
+![Site showing current weather and history](docs/site.png)
+
+Pods after a successful pipeline run (the `Error` collector pods are older attempts; later runs succeeded):
+
+![Pods](docs/pods.png)
+
+Autoscaler and alarms:
+
+![HPA and CloudWatch alarms](docs/scaling-alarms.png)
+
 ## Tear down
 
 ```bash
