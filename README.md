@@ -89,10 +89,29 @@ After deployment:
 | Self-healing | `kubectl -n weather delete pod -l app=api` one pod at a time | site keeps working |
 | Read-only API | `kubectl -n weather get deploy api -o yaml` | `DB_USER: weather_ro` |
 | Network policy | `kubectl -n default run t --rm -it --image=curlimages/curl -- curl -m 5 http://api.weather` | times out |
-| Alarm | `kubectl -n weather patch cronjob collector -p '{"spec":{"suspend":true}}'` | email after about 45 min |
+| Alarm | `kubectl -n weather patch cronjob collector -p '{"spec":{"suspend":true}}'` | email after 45 to 75 min |
 | Security gate | open a PR that adds a fake private key | `check` fails |
 
 Resume the collector with `"suspend":false`.
+
+## Test results (2026-12-27)
+
+| Test | Result |
+|---|---|
+| Deploy approval | The run stopped at `Waiting for review` and deployed only after approval |
+| Database restore | Point-in-time restore to a new instance; a query found the collected rows |
+| Alarm email | Failed at first, fixed (below), then the email arrived |
+| Load: 40 concurrent clients, 5 minutes, `GET /api/weather`, one client machine | Before the fix: 1,098 succeeded, 6,887 failed. After: 87,567 succeeded, 0 failed. The autoscaler went from 2 to 5 pods |
+
+Two problems that only testing showed:
+
+- **Load exhausted the database connections** (`too many clients already`). Each request opened a new connection,
+  so adding pods made it worse. Fix: the API caches read results for 60 seconds.
+- **The alarm fired but no email was sent.** CloudWatch cannot publish to an SNS topic encrypted with the
+  AWS-managed key. Fix: a customer managed KMS key.
+
+Not tested: load on `/api/history`, long or distributed load, loss of an availability zone, and the
+database storage alarm.
 
 ## Verified deployment (2026-12-26)
 
@@ -109,6 +128,8 @@ Autoscaler and alarms:
 ![HPA and CloudWatch alarms](docs/scaling-alarms.png)
 
 ## Tear down
+
+The demo environment is torn down after testing to stop costs, so there is no live URL.
 
 ```bash
 kubectl -n weather delete ingress weather   # removes the load balancer first
