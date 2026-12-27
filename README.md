@@ -113,6 +113,26 @@ Two problems that only testing showed:
 Not tested: load on `/api/history`, long or distributed load, loss of an availability zone, and the
 database storage alarm.
 
+Evidence from these tests:
+
+Deploy approved by a reviewer, then `check` and `deploy` passed:
+
+![Approved pipeline run](docs/test-approval.png)
+
+Load test after the fix, and the autoscaler during it:
+
+![Load test result: 87,567 ok, 0 errors](docs/test-load.png)
+
+![Autoscaler going from 2 to 5 pods](docs/test-hpa.png)
+
+Query against the restored database:
+
+![Restore check output](docs/test-restore.png)
+
+The alarm email (account details removed):
+
+![Alarm email](docs/test-alarm-email.png)
+
 ## Verified deployment (2026-12-26)
 
 The site, with current weather and history:
