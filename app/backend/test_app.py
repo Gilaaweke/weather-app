@@ -20,10 +20,20 @@ def test_hours_is_bounded():
 
 def test_history_uses_parameters(monkeypatch):
     seen = {}
+    main.cache.clear()
     monkeypatch.setattr(main, "query", lambda sql, params=(): seen.update(sql=sql, params=params) or [])
     assert client.get("/api/history", params={"city": "London"}).json() == []
     assert seen["params"] == ("London", 24)
     assert "London" not in seen["sql"]
+
+
+def test_repeated_requests_hit_the_database_once(monkeypatch):
+    calls = []
+    main.cache.clear()
+    monkeypatch.setattr(main, "query", lambda sql, params=(): calls.append(sql) or [])
+    for _ in range(20):
+        client.get("/api/weather")
+    assert len(calls) == 1
 
 
 def test_parse_readings():
