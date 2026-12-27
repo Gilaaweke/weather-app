@@ -47,15 +47,18 @@ For the developer and DevOps engineer building this service.
 - The API scales from 2 to 6 pods on CPU. Auto Mode adds nodes.
 - `production = true` gives a standby database in a second zone.
 - Data changes every 15 minutes, so a cache (CloudFront) is the cheapest next step for more traffic.
-- Each request opens a database connection. Add RDS Proxy or a pool before real load.
+- The API caches read results for 60 seconds in each pod, so data can be up to a minute late. Without the cache,
+  a load test exhausted the database connections. Before real load add a connection pool or RDS Proxy: cache misses
+  and readiness checks still open a new connection each time.
 
-Recovery: automated backups for 7 days with point-in-time restore. Practise a restore before launch.
+Recovery: automated backups for 7 days with point-in-time restore. A restore was tested once; repeat it regularly.
 Schema changes must stay compatible with the previous version, because rollback does not undo them.
 
 ## Monitoring
 
 Container logs and metrics go to CloudWatch. Alarms: no successful collection for 45 minutes, and low
-database storage. Add next: load balancer 5xx and latency, database CPU and connections, pod restarts,
+database storage. Test that each alarm really delivers its email: the first test here found that it did not.
+Add next: load balancer 5xx and latency, database CPU and connections, pod restarts,
 GuardDuty, CloudTrail review.
 
 ## Cost
