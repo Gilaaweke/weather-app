@@ -8,6 +8,8 @@ One image, three roles:
 import json
 import os
 import sys
+import threading
+import time
 import urllib.request
 
 import boto3
@@ -66,6 +68,21 @@ def query(sql, params=()):
         return [dict(zip(names, row)) for row in cur.fetchall()]
 
 
+# Data changes every 15 minutes, so each pod reuses an answer for CACHE_SECONDS.
+# The lock allows one database read at a time per pod: traffic cannot exhaust the connections.
+CACHE_SECONDS = 60
+cache, cache_lock = {}, threading.Lock()
+
+
+def cached_query(sql, params=()):
+    with cache_lock:
+        expires, rows = cache.get((sql, params), (0, None))
+        if time.monotonic() >= expires:
+            rows = query(sql, params)
+            cache[(sql, params)] = (time.monotonic() + CACHE_SECONDS, rows)
+        return rows
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -85,7 +102,7 @@ def ready():
 @app.get("/api/weather")
 def current():
     """Latest reading for every city."""
-    return query(
+    return cached_query(
         "SELECT DISTINCT ON (city) city, observed_at, temperature_c, humidity_pct, wind_kmh "
         "FROM weather ORDER BY city, observed_at DESC"
     )
@@ -95,7 +112,7 @@ def current():
 def history(city: str, hours: int = Query(24, ge=1, le=720)):
     if city not in CITIES:
         raise HTTPException(404, "unknown city")
-    return query(
+    return cached_query(
         "SELECT city, observed_at, temperature_c, humidity_pct, wind_kmh "
         "FROM weather WHERE city = %s "
         "AND observed_at > now() - make_interval(hours => %s) ORDER BY observed_at DESC",
