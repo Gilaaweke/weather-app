@@ -31,7 +31,7 @@ jobs:
           bandit -r app/backend -x app/backend/test_app.py
 
       - name: Scan dependencies, secrets and IaC
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scanners: vuln,secret,misconfig
@@ -78,10 +78,10 @@ jobs:
           docker build --pull -t "$FRONTEND_IMAGE" app/frontend
 
       - name: Scan backend image
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with: { image-ref: "${{ env.BACKEND_IMAGE }}", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
       - name: Scan frontend image
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with: { image-ref: "${{ env.FRONTEND_IMAGE }}", severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "1" }
 
       - name: Push images
