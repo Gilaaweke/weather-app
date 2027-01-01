@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.15-slim
 WORKDIR /app
 COPY requirements.txt .
 # Remove pip afterwards: not needed at runtime, and its bundled libraries have known CVEs
